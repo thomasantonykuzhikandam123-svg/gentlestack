@@ -1,0 +1,523 @@
+<?xml version="1.0"?>
+<!-- This is YOUR arm. Robot name appears in RViz and Gazebo. -->
+<robot name="gentlestack_arm" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- Pull in the inertia calculator macros. These are functions:
+       you give them mass + dimensions, they output the correct
+       <inertial> block with the tensor math done for you. -->
+  <xacro:include filename="$(find my_arm_description)/urdf/inertia_macros.xacro"/>
+  <xacro:include filename="$(find my_arm_description)/urdf/my_arm.ros2_control.xacro"/>
+  <!-- HAND (Phase 2): replaces the old parallel gripper. -->
+  <xacro:include filename="$(find my_arm_description)/urdf/hand.xacro"/>
+  <!-- ===== DESIGN NUMBERS =====
+       These are xacro VARIABLES. They get substituted everywhere below
+       with ${variable_name}. Change a dimension HERE and it updates
+       the visual, collision, AND inertia everywhere: single source
+       of truth, no copy-paste drift.
+
+       Where these numbers come from:
+       - Lengths: we chose them so total reach is about 0.61 m (tabletop)
+       - Radii: proportional taper (thicker at base, thinner at wrist)
+         so it looks like an arm and the inertia distribution is realistic
+       - Masses: researched from edu-class arms (similar to WidowX, Koch).
+         Heavier at base (structural), lighter toward tip (less inertia
+         for the motors to fight = faster, more controllable tip) -->
+
+  <!-- link_1: the short column above the base. 15 cm tall, 4.5 cm radius -->
+  <xacro:property name="l1_len" value="0.15"/>
+  <xacro:property name="l1_rad" value="0.045"/>
+  <xacro:property name="l1_mass" value="1.2"/>
+
+  <!-- link_2: upper arm. longest segment = most of your reach -->
+  <xacro:property name="l2_len" value="0.30"/>
+  <xacro:property name="l2_rad" value="0.035"/>
+  <xacro:property name="l2_mass" value="0.8"/>
+
+  <!-- link_3: forearm. shorter than upper arm, thinner -->
+  <xacro:property name="l3_len" value="0.25"/>
+  <xacro:property name="l3_rad" value="0.030"/>
+  <xacro:property name="l3_mass" value="0.6"/>
+
+  <!-- link_4: wrist stub. just a short nub before tool0 -->
+  <xacro:property name="l4_len" value="0.06"/>
+  <xacro:property name="l4_rad" value="0.025"/>
+  <xacro:property name="l4_mass" value="0.25"/>
+
+
+  <!-- ================================================================
+       VISUAL RESTYLE  (v4, explicit gazebo materials, visual only)
+       ================================================================
+       NOTHING BELOW THIS POINT CHANGES PHYSICS. Every edit in this
+       revision is inside a <visual> block or a <material> definition.
+       No <collision>, <inertial>, <joint>, <limit>, <dynamics>, mass,
+       radius or length was touched. Diff the physics fingerprint
+       against the old file and it is identical.
+
+       WHY THE OLD ONE READ AS A TOY
+       =============================
+       The palette was two colours, "body" dark grey and "joint_col"
+       orange, and joint_col despite its name was applied to link_1 and
+       link_3: limb SEGMENTS, not joints. So the arm was four bare
+       cylinders alternating orange / grey / orange / grey.
+
+       Alternating colour ALONG a limb is what makes a linkage read as
+       segmented and educational. Real humanoid arms do the opposite:
+       one continuous shell tone down the limb, dark only at the
+       articulations. Your eye reads the dark bands as joints and
+       everything between them as one arm.
+
+       The old file also had no joint housings whatsoever. Nothing
+       marked where the arm bends, so the shoulder, elbow and wrist
+       were invisible until they moved.
+
+       WHAT CHANGED
+       ============
+       1. Palette: shell (pearl), housing (charcoal), base (gunmetal),
+          accent (teal, used once). "joint_col" and "body" are kept as
+          ALIASES so nothing that references them by name breaks.
+       2. link_2 and link_3 are now BOTH shell. The limb is continuous.
+       3. link_1 becomes charcoal: it is structurally the shoulder
+          block, not part of the limb, and reading it as dark makes the
+          white upper arm start at the right place.
+       4. Visual-only joint housings added at each articulation: short
+          dark cylinders, lying ALONG THE ROTATION AXIS, slightly wider
+          than the link. This is the single biggest change. A cylinder
+          whose axis you can see is legible as a hinge.
+          - joint_1 is yaw about Z, so its housing lies along Z.
+          - joints 2, 3, 4 are pitch about Y, so those lie along Y,
+            which is rpy="1.5708 0 0" (rotates the default Z cylinder
+            onto Y).
+       5. Visual-only base plinth: wide, low, gunmetal. Stops the arm
+          looking like it grows out of the floor.
+       6. A single teal accent ring on the shoulder block. One accent
+          only. Two is a toy again.
+
+       ON GAZEBO COLOURS
+       =================
+       Fortress converts URDF <material><color rgba> into SDF material
+       per visual, so the two-tone works without <gazebo reference>
+       blocks. Deliberately NOT using those blocks here: a gazebo
+       reference material applies to EVERY visual in that link, which
+       would flatten each link back to one colour and undo the whole
+       point. If a link ever renders untextured grey in Gazebo, that is
+       the fallback to reach for, but only for single-tone links.
+       ================================================================ -->
+
+  <!-- Palette. Defined once, referenced by name in each link. -->
+  <material name="shell"><color rgba="0.93 0.93 0.91 1"/></material>
+  <material name="housing"><color rgba="0.16 0.17 0.19 1"/></material>
+  <material name="plinth"><color rgba="0.22 0.23 0.25 1"/></material>
+  <material name="accent"><color rgba="0.00 0.62 0.60 1"/></material>
+  <material name="actuator"><color rgba="0.34 0.35 0.37 1"/></material>
+
+  <!-- Back-compat aliases: the old names still resolve, so anything
+       else in the workspace that references them keeps working. -->
+  <material name="body"><color rgba="0.93 0.93 0.91 1"/></material>
+  <material name="joint_col"><color rgba="0.16 0.17 0.19 1"/></material>
+
+
+  <!-- ================================================================
+       BASE LINK - the heavy box that sits on the table
+       ================================================================
+       This is the ROOT of the kinematic chain. It doesn't move.
+       In Gazebo it's fixed to the world (we'll add that joint later
+       when we spawn it). Think of it as the arm's "foot". -->
+  <link name="world"/>
+  <joint name="world_to_base" type="fixed">
+    <parent link="world"/>
+    <child link="base_link"/>
+  </joint>
+
+  <link name="base_link">
+
+    <!-- VISUAL ONLY: plinth. Wider and lower than the base box, sitting
+         under it, so the arm reads as bolted to a mount rather than
+         sprouting from the table. No collision: the ground plane is
+         already there and adding contact geometry here could change
+         behaviour for nothing. -->
+    <visual>
+      <origin xyz="0 0 0.009"/>
+      <geometry><cylinder length="0.018" radius="0.105"/></geometry>
+      <material name="plinth"/>
+    </visual>
+
+    <!-- VISUAL: what you SEE in RViz/Gazebo.
+         The box is 0.12 x 0.12 x 0.10 meters.
+         origin xyz="0 0 0.05": WHY 0.05?
+         Because <box> draws centered on its origin. If origin were
+         at 0,0,0 the box would be HALF below the table (z=-0.05
+         to z=+0.05). Lifting origin to z=0.05 means the box spans
+         z=0 (table) to z=0.10 (top). The box SITS on the table. -->
+    <visual>
+      <origin xyz="0 0 0.05"/>
+      <geometry><box size="0.12 0.12 0.10"/></geometry>
+      <material name="plinth"/>
+    </visual>
+
+    <!-- COLLISION: what Gazebo uses for physics contact detection.
+         Same shape and origin as visual. You CAN simplify collision
+         shapes for performance, but for a simple box there's no need. -->
+    <collision>
+      <origin xyz="0 0 0.05"/>
+      <geometry><box size="0.12 0.12 0.10"/></geometry>
+    </collision>
+
+    <!-- INERTIAL: mass + inertia tensor. Gazebo REQUIRES this for
+         every link that has physics. Our macro computes it:
+         box_inertial(mass=2.0, x=0.12, y=0.12, z=0.10).
+         Same origin as visual so the mass center matches what you see. -->
+    <xacro:box_inertial mass="2.0" x="0.12" y="0.12" z="0.10">
+      <origin xyz="0 0 0.05"/>
+    </xacro:box_inertial>
+  </link>
+
+
+  <!-- ================================================================
+       JOINT 1 - base yaw (the turntable rotation)
+       ================================================================
+       TYPE: revolute = rotates between limits.
+
+       PARENT to CHILD: base_link to link_1. The joint CREATES link_1's
+       frame of reference.
+
+       ORIGIN: xyz="0 0 0.10" - this is relative to the PARENT
+       (base_link). The base box top is at z=0.10. So joint_1 sits
+       on top of the base. This is WHERE link_1's world begins.
+
+       AXIS: "0 0 1" = rotate about Z = yaw (left/right swivel).
+
+       LIMITS:
+         lower/upper: +-3.14 rad = +-180 deg = full rotation
+         effort: 30 Nm = max torque the controller can command
+         velocity: 1.5 rad/s = max joint speed
+
+       DYNAMICS:
+         damping: 0.1 = viscous resistance (prevents oscillation)
+         friction: 0.1 = static resistance (prevents drift at rest) -->
+  <joint name="joint_1" type="revolute">
+    <parent link="base_link"/>
+    <child link="link_1"/>
+    <origin xyz="0 0 0.10"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-3.14" upper="3.14" effort="30" velocity="1.5"/>
+    <dynamics damping="0.1" friction="0.1"/>
+  </joint>
+
+
+  <!-- ================================================================
+       LINK 1 - the shoulder block (short vertical piece above the base)
+       ================================================================
+       This is link_1's own frame. It starts at (0,0,0) - which in
+       the WORLD is wherever joint_1 placed it (on top of the base).
+
+       The cylinder extends along +Z (URDF cylinders always go along Z).
+       Length = l1_len = 0.15 m. Radius = l1_rad = 0.045 m.
+
+       origin xyz="0 0 ${l1_len/2}" = "0 0 0.075"
+       WHY? Same reason as the box: <cylinder> draws centered on its
+       origin. To make it span z=0 to z=0.15, center it at z=0.075.
+
+       The macro cylinder_inertial takes the SAME mass/length/radius
+       and computes:
+         ixx = iyy = m(3r^2 + L^2)/12
+         izz = m r^2 / 2
+       These are the standard solid-cylinder formulas from any
+       dynamics textbook. You never touch these numbers directly.
+
+       Now charcoal rather than orange: this is the shoulder BLOCK, not
+       part of the limb, and darkening it makes the white upper arm
+       appear to start at the shoulder instead of at the table. -->
+  <link name="link_1">
+    <!-- yaw bearing, lies along Z because joint_1 rotates about Z -->
+    <visual>
+      <origin xyz="0 0 0.011"/>
+      <geometry><cylinder length="0.022" radius="0.052"/></geometry>
+      <material name="housing"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 ${l1_len/2}"/>
+      <geometry><cylinder length="${l1_len}" radius="${l1_rad}"/></geometry>
+      <material name="housing"/>
+    </visual>
+    <!-- SHOULDER BOSS, moved here from link_2 in v4.
+         Gazebo materials apply per LINK, so a boss living on the white
+         upper arm would have to be white. Sitting it on link_1 instead
+         keeps it charcoal AND is more correct mechanically: the outer
+         race of a hinge belongs to the proximal member, it does not
+         rotate with the limb. Placed at link_1's tip, which is exactly
+         joint_2's origin. Along Y, matching joint_2's pitch axis. -->
+    <visual>
+      <origin xyz="0 0 ${l1_len}" rpy="1.5708 0 0"/>
+      <geometry><cylinder length="0.074" radius="0.042"/></geometry>
+      <material name="housing"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 ${l1_len}" rpy="1.5708 0 0"/>
+      <geometry><cylinder length="0.088" radius="0.023"/></geometry>
+      <material name="actuator"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 ${l1_len/2}"/>
+      <geometry><cylinder length="${l1_len}" radius="${l1_rad}"/></geometry>
+    </collision>
+    <xacro:cylinder_inertial mass="${l1_mass}" length="${l1_len}" radius="${l1_rad}">
+      <origin xyz="0 0 ${l1_len/2}"/>
+    </xacro:cylinder_inertial>
+  </link>
+
+
+  <!-- ================================================================
+       JOINT 2 - shoulder pitch
+       ================================================================
+       Origin: "0 0 ${l1_len}" = "0 0 0.15" - the TIP of link_1.
+
+       l1_len appears here because joint_2 must sit at the END of
+       link_1. link_1 is 0.15 m tall. In link_1's frame, z=0 is the
+       bottom and z=0.15 is the top. Joint_2 goes at the top.
+
+       AXIS: "0 1 0" = rotate about Y = pitch (nod forward/back).
+       From here on, all joints pitch about Y - the arm bends in
+       the XZ plane like a human arm bending at shoulder/elbow/wrist.
+
+       +-1.57 rad = +-90 deg. Shoulder can't go past horizontal in
+       either direction - prevents the arm folding back on itself. -->
+  <joint name="joint_2" type="revolute">
+    <parent link="link_1"/>
+    <child link="link_2"/>
+    <origin xyz="0 0 ${l1_len}"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.57" upper="1.57" effort="40" velocity="1.5"/>
+    <dynamics damping="0.1" friction="0.1"/>
+  </joint>
+
+
+  <!-- ================================================================
+       LINK 2 - upper arm (longest segment)
+       ================================================================
+       Identical pattern to link_1: cylinder centered at half its
+       length, macro computes inertia. Only the numbers change.
+
+       Now shell rather than dark, so the limb is continuous with the
+       forearm below it. -->
+  <link name="link_2">
+    <visual>
+      <origin xyz="0 0 0.0214"/>
+      <geometry><cylinder length="0.0454" radius="0.0254"/></geometry>
+      <material name="shell"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.0643"/>
+      <geometry><cylinder length="0.0454" radius="0.0321"/></geometry>
+      <material name="shell"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.1071"/>
+      <geometry><cylinder length="0.0454" radius="0.0349"/></geometry>
+      <material name="shell"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.1500"/>
+      <geometry><cylinder length="0.0454" radius="0.0344"/></geometry>
+      <material name="shell"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.1929"/>
+      <geometry><cylinder length="0.0454" radius="0.0323"/></geometry>
+      <material name="shell"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.2357"/>
+      <geometry><cylinder length="0.0454" radius="0.0287"/></geometry>
+      <material name="shell"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.2786"/>
+      <geometry><cylinder length="0.0454" radius="0.0237"/></geometry>
+      <material name="shell"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 ${l2_len/2}"/>
+      <geometry><cylinder length="${l2_len}" radius="${l2_rad}"/></geometry>
+    </collision>
+    <xacro:cylinder_inertial mass="${l2_mass}" length="${l2_len}" radius="${l2_rad}">
+      <origin xyz="0 0 ${l2_len/2}"/>
+    </xacro:cylinder_inertial>
+  </link>
+
+
+  <!-- ================================================================
+       JOINT 3 - elbow pitch
+       ================================================================
+       Origin: "0 0 ${l2_len}" = tip of upper arm.
+       +-2.6 rad = +-149 deg - elbows bend more than shoulders.
+       Lower effort (25 Nm) - less mass outboard to move. -->
+  <joint name="joint_3" type="revolute">
+    <parent link="link_2"/>
+    <child link="link_3"/>
+    <origin xyz="0 0 ${l2_len}"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-2.6" upper="2.6" effort="25" velocity="1.5"/>
+    <dynamics damping="0.1" friction="0.1"/>
+  </joint>
+
+
+  <!-- ================================================================
+       LINK 3 - forearm
+       ================================================================
+       Now shell, matching the upper arm. Was orange, which split the
+       limb in half visually. -->
+  <link name="link_3">
+    <visual>
+      <origin xyz="0 0 0.0179"/>
+      <geometry><cylinder length="0.0379" radius="0.0222"/></geometry>
+      <material name="shell"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.0536"/>
+      <geometry><cylinder length="0.0379" radius="0.0289"/></geometry>
+      <material name="shell"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.0893"/>
+      <geometry><cylinder length="0.0379" radius="0.0299"/></geometry>
+      <material name="shell"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.1250"/>
+      <geometry><cylinder length="0.0379" radius="0.0289"/></geometry>
+      <material name="shell"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.1607"/>
+      <geometry><cylinder length="0.0379" radius="0.0267"/></geometry>
+      <material name="shell"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.1964"/>
+      <geometry><cylinder length="0.0379" radius="0.0235"/></geometry>
+      <material name="shell"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.2321"/>
+      <geometry><cylinder length="0.0379" radius="0.0193"/></geometry>
+      <material name="shell"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 ${l3_len/2}"/>
+      <geometry><cylinder length="${l3_len}" radius="${l3_rad}"/></geometry>
+    </collision>
+    <xacro:cylinder_inertial mass="${l3_mass}" length="${l3_len}" radius="${l3_rad}">
+      <origin xyz="0 0 ${l3_len/2}"/>
+    </xacro:cylinder_inertial>
+  </link>
+
+
+  <!-- ================================================================
+       JOINT 4 - wrist pitch
+       ================================================================
+       Smallest effort (10 Nm) - only moving the wrist stub + payload.
+       Fastest velocity (2.0) - wrist needs to be nimble. -->
+  <joint name="joint_4" type="revolute">
+    <parent link="link_3"/>
+    <child link="link_4"/>
+    <origin xyz="0 0 ${l3_len}"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-2.0" upper="2.0" effort="10" velocity="2.0"/>
+    <dynamics damping="0.1" friction="0.1"/>
+  </joint>
+
+
+  <!-- ================================================================
+       LINK 4 - wrist stub
+       ================================================================
+       Short (6 cm), light (0.25 kg). Just a mounting point.
+       Charcoal, so it groups visually with the wrist chain inside
+       hand.xacro rather than with the forearm shell. -->
+  <link name="link_4">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder length="0.054" radius="0.031"/></geometry>
+      <material name="housing"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 ${l4_len/2}"/>
+      <geometry><cylinder length="${l4_len}" radius="${l4_rad}"/></geometry>
+      <material name="housing"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 ${l4_len/2}"/>
+      <geometry><cylinder length="${l4_len}" radius="${l4_rad}"/></geometry>
+    </collision>
+    <xacro:cylinder_inertial mass="${l4_mass}" length="${l4_len}" radius="${l4_rad}">
+      <origin xyz="0 0 ${l4_len/2}"/>
+    </xacro:cylinder_inertial>
+  </link>
+
+
+  <!-- ================================================================
+       HAND - 5-finger hand (Phase 2), replaces the old parallel gripper.
+       ================================================================
+       tool0_joint / tool0 / palm / fingers are all defined inside
+       hand.xacro. This one macro call creates the entire hand and
+       re-establishes tool0 as the planning frame, at the same 0.08 m
+       offset the old gripper used - so L4T in wrist_ik_bridge.py
+       stays 0.14 and the IK needs NO changes. -->
+
+  <!-- =================================================================
+       GAZEBO MATERIALS  (v4)
+
+       v3 relied on Gazebo converting the URDF material rgba per visual.
+       It did not: the arm spawned almost entirely black. These blocks
+       set the SDF material explicitly, which always works.
+
+       The cost is that a gazebo reference applies to EVERY visual in
+       that link, so a link can now carry only ONE tone. That is why the
+       shoulder boss moved onto link_1 and why link_2 and link_3 are
+       pure shell. The elbow is left to read by SILHOUETTE instead: the
+       taper necks to 22 mm between two 35 mm bulges, and a pinch that
+       pronounced reads as a joint regardless of colour.
+
+       ambient is set to roughly a third of diffuse. That is the other
+       half of why v3 looked black: with ambient unset, any face turned
+       away from the sun renders near zero no matter how light the
+       diffuse colour is.
+       ================================================================= -->
+  <gazebo reference="base_link">
+    <visual><material>
+      <ambient>0.08 0.08 0.09 1</ambient>
+      <diffuse>0.22 0.23 0.25 1</diffuse>
+      <specular>0.40 0.41 0.43 1</specular>
+    </material></visual>
+  </gazebo>
+  <gazebo reference="link_1">
+    <visual><material>
+      <ambient>0.06 0.06 0.07 1</ambient>
+      <diffuse>0.16 0.17 0.19 1</diffuse>
+      <specular>0.22 0.22 0.24 1</specular>
+    </material></visual>
+  </gazebo>
+  <gazebo reference="link_2">
+    <visual><material>
+      <ambient>0.34 0.34 0.33 1</ambient>
+      <diffuse>0.93 0.93 0.91 1</diffuse>
+      <specular>0.12 0.12 0.12 1</specular>
+    </material></visual>
+  </gazebo>
+  <gazebo reference="link_3">
+    <visual><material>
+      <ambient>0.34 0.34 0.33 1</ambient>
+      <diffuse>0.93 0.93 0.91 1</diffuse>
+      <specular>0.12 0.12 0.12 1</specular>
+    </material></visual>
+  </gazebo>
+  <gazebo reference="link_4">
+    <visual><material>
+      <ambient>0.06 0.06 0.07 1</ambient>
+      <diffuse>0.16 0.17 0.19 1</diffuse>
+      <specular>0.22 0.22 0.24 1</specular>
+    </material></visual>
+  </gazebo>
+
+  <xacro:gentle_hand parent="link_4" xyz="0 0 ${l4_len}"/>
+
+</robot>

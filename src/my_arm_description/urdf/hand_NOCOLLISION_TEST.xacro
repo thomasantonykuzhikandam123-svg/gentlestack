@@ -1,0 +1,366 @@
+<?xml version="1.0"?>
+<!-- ====================================================================
+     GENTLESTACK 5-FINGER HAND  v12-NOCOLLISION (DIAGNOSTIC)  "KNUCKLE INERTIA FIX + HUMAN THUMB GIRTH"
+     ====================================================================
+     DESIGN PRINCIPLE (Thomas's call, and he was right):
+       The ORIGINAL hand looked correct — its thumb rested in a natural
+       hitchhiker splay beside the index. Every Mk3..Mk6 replacement
+       looked like a 5th finger. v7 RESTORES the original hand and
+       changes ONLY what mathematics proved necessary for grasping:
+
+       PROVEN FAULTS FIXED (each verified numerically before shipping):
+        F1  Original thumb curled the SAME direction as the fingers
+            (+X): anthropomorphic to look at, zero opposition. v7 keeps
+            its 95%-identical rest splay but re-orients the joint axes
+            (found by 250k-sample search) so the opposed thumb pad
+            lands ON the box +X face and its curl presses -X.
+        F2  Original thumb could not REACH the box face (16 mm short).
+            v7 thumb: 59 + 40 mm (human thumb ray from the wrist is
+            ~10 cm — long is anatomically correct).
+        F3  Opp joint limit 1.2 rad made the required reorientation
+            (1.37 rad) IMPOSSIBLE for any mounting. Limit -> 1.6 rad
+            (human CMC range).
+        F4  Finger knuckles at x=-0.004 sat INSIDE the box footprint:
+            every top-down descend rammed the fingers into the box
+            top. knuckle_x -> -0.013, palm_x 0.026 -> 0.034, and the
+            box pockets at palm-frame x = +0.014 (autopick offset).
+        F5  Original fingers reached only 16 mm down a 35 mm box face.
+            Finger lengths keep the proven Mk2 scaling (middle 70 mm).
+
+       RENDER-VERIFIED: rest + grasp poses rendered and inspected
+       before this file was written (hand_v7_preview.png).
+
+     COMPATIBILITY CONTRACT (unchanged):
+       * ALL 11 joint names identical, same order
+       * controllers.yaml NO edit ; ros2_control.xacro NO edit
+       * tool0_planning_joint 0.080 -> L4T = 0.14 PRESERVED
+       * gentle_hand macro name + signature unchanged
+       NOTE for teleop later: thumb_opp now ranges 0..1.6 — the
+       governor/bridge thumb scaling must be updated in Phase 5.
+
+     SOLVED GRASP COMMANDS (autopick v6 uses these; planar-solved,
+     render-verified against the true box faces -3.5/+31.5 mm):
+       OPEN    fingers -0.15  / 0       thumb 0.000 / 0.000
+       TOUCH   fingers -0.035 / 0       thumb 0.500 / 0.832
+       SQUEEZE fingers +0.017 / 0.009   thumb 0.532 / 0.856
+     ==================================================================== -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- ####################################################################
+       DIAGNOSTIC BUILD — ALL <collision> BLOCKS REMOVED. Cannot grasp.
+       Purpose: 5 joints (4 dist + thumb_opp) accept commands but never move,
+       while 10 others track perfectly. Plugin loads all 19; controller order
+       is correct; inertia ratios of dead and alive joints overlap. The last
+       remaining difference is that every dead joint's child link carries a
+       collision that begins exactly AT the joint origin, overlapping the
+       parent. This build removes collisions to test that directly.
+         all 19 move  -> collision interference: trim the pads off the origins
+         still 5 dead -> not collision; the fault is elsewhere in the chain
+       DO NOT keep this build. Restore hand.xacro afterwards.
+       #################################################################### -->
+
+  <!-- ====================== PROPERTIES ================================ -->
+  <xacro:property name="palm_x"    value="0.034"/>
+  <xacro:property name="palm_y"    value="0.064"/>
+  <xacro:property name="palm_z"    value="0.032"/>
+  <xacro:property name="palm_mass" value="0.13"/>
+  <xacro:property name="f_rad"     value="0.007"/>
+  <xacro:property name="th_rad"    value="0.009"/>
+  <xacro:property name="knuckle_x" value="-0.013"/>
+
+  <!-- grip surface -->
+  <xacro:property name="pad_mu"    value="1.6"/>
+  <xacro:property name="pad_thick" value="0.004"/>
+  <!-- VISUAL-ONLY radii: fatter, human-like segments; collisions untouched -->
+  <xacro:property name="f_vis"  value="0.0090"/>
+  <xacro:property name="th_vis" value="0.0115"/>
+
+  <!-- PLANAR JAW THUMB (v7b): mounted on a thenar block OUTSIDE the palm
+       edge, splayed 52 deg at rest (reads as a thumb), sweeping in the XZ
+       plane so its pad presses the box +X face along -X BY CONSTRUCTION.
+       All grasp commands solved in-plane; no orientation search needed. -->
+  <xacro:property name="th_mx"   value="0.0238"/>
+  <xacro:property name="th_my"   value="0.0318"/>
+  <xacro:property name="th_mz"   value="0.0399"/>
+  <xacro:property name="th_r"    value="-0.346"/>
+  <xacro:property name="th_p"    value="0.553"/>
+  <xacro:property name="th_yw"   value="1.198"/>
+  <xacro:property name="th_L1"   value="0.029"/>
+  <xacro:property name="th_L2"   value="0.021"/>
+
+  <!-- contact physics -->
+  <xacro:property name="c_kp"       value="80000"/>
+  <xacro:property name="c_kd"       value="60"/>
+  <xacro:property name="c_mindepth" value="0.001"/>
+
+  <material name="skin_col"><color rgba="0.85 0.60 0.45 1"/></material>
+  <material name="skin_dk"><color rgba="0.70 0.46 0.34 1"/></material>
+  <material name="palm_col"><color rgba="0.16 0.18 0.22 1"/></material>
+  <material name="tip_col"><color rgba="0.9 0.45 0.1 1"/></material>
+  <material name="collar_col"><color rgba="0.55 0.58 0.62 1"/></material>
+  <material name="pad_col"><color rgba="0.25 0.80 0.45 1"/></material>
+
+  <xacro:macro name="grip_surface" params="link_name">
+    <gazebo reference="${link_name}">
+      <mu1>${pad_mu}</mu1>
+      <mu2>${pad_mu}</mu2>
+      <kp>${c_kp}</kp>
+      <kd>${c_kd}</kd>
+      <minDepth>${c_mindepth}</minDepth>
+      <maxVel>0.0</maxVel>
+    </gazebo>
+  </xacro:macro>
+
+  <!-- ====================== FINGER MACRO (original form) ============== -->
+  <xacro:macro name="gh_finger" params="fname y_off prox_len dist_len">
+
+    <joint name="${fname}_abd_joint" type="revolute">
+      <parent link="palm"/>
+      <child link="${fname}_knuckle"/>
+      <origin xyz="${knuckle_x} ${y_off} ${palm_z}"/>
+      <axis xyz="1 0 0"/>
+      <limit lower="-0.35" upper="0.35" effort="4" velocity="3.0"/>
+      <dynamics damping="0.05" friction="0.05"/>
+    </joint>
+
+    <link name="${fname}_knuckle">
+      <inertial>
+        <!-- v12: was 0.006 kg / 2e-7 — 50x lighter in inertia than the phalanx
+             it drives, which ill-conditions the chain and freezes the finger.
+             Now comparable to a proximal phalanx (metacarpal head). -->
+        <mass value="0.018"/>
+        <inertia ixx="6.0e-6" iyy="6.0e-6" izz="6.0e-6" ixy="0" ixz="0" iyz="0"/>
+      </inertial>
+    </link>
+
+    <joint name="${fname}_prox_joint" type="revolute">
+      <parent link="${fname}_knuckle"/>
+      <child link="${fname}_prox"/>
+      <origin xyz="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <limit lower="-0.15" upper="1.5" effort="3" velocity="3.0"/>
+      <dynamics damping="0.05" friction="0.05"/>
+    </joint>
+
+    <link name="${fname}_prox">
+      <visual>
+        <origin xyz="0 0 ${prox_len/2}"/>
+        <geometry><cylinder length="${prox_len}" radius="${f_vis}"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <visual>  <!-- knuckle -->
+        <origin xyz="0 0 0"/>
+        <geometry><sphere radius="${f_vis*1.15}"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <visual>
+        <origin xyz="${f_vis + pad_thick/2} 0 ${prox_len/2}"/>
+        <geometry><box size="${pad_thick} ${f_vis*2} ${prox_len*0.85}"/></geometry>
+        <material name="skin_dk"/>
+      </visual>
+      
+      
+      <xacro:cylinder_inertial mass="0.02" length="${prox_len}" radius="${f_rad}">
+        <origin xyz="0 0 ${prox_len/2}"/>
+      </xacro:cylinder_inertial>
+    </link>
+
+    <joint name="${fname}_dist_joint" type="revolute">
+      <parent link="${fname}_prox"/>
+      <child link="${fname}_dist"/>
+      <origin xyz="0 0 ${prox_len}"/>
+      <axis xyz="0 1 0"/>
+      <limit lower="0" upper="1.35" effort="3" velocity="3.0"/>
+      <dynamics damping="0.05" friction="0.05"/>
+    </joint>
+
+    <link name="${fname}_dist">
+      <visual>
+        <origin xyz="0 0 ${dist_len/2}"/>
+        <geometry><cylinder length="${dist_len}" radius="${f_vis}"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <visual>  <!-- middle knuckle -->
+        <origin xyz="0 0 0"/>
+        <geometry><sphere radius="${f_vis*1.1}"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <visual>
+        <origin xyz="0 0 ${dist_len}"/>
+        <geometry><sphere radius="${f_vis}"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <visual>
+        <origin xyz="${f_vis + pad_thick/2} 0 ${dist_len/2}"/>
+        <geometry><box size="${pad_thick} ${f_vis*2} ${dist_len*0.85}"/></geometry>
+        <material name="skin_dk"/>
+      </visual>
+      
+      
+      <xacro:cylinder_inertial mass="0.012" length="${dist_len}" radius="${f_rad}">
+        <origin xyz="0 0 ${dist_len/2}"/>
+      </xacro:cylinder_inertial>
+    </link>
+
+    <xacro:grip_surface link_name="${fname}_prox"/>
+    <xacro:grip_surface link_name="${fname}_dist"/>
+
+  </xacro:macro>
+
+  <!-- ====================== HAND ASSEMBLY ============================= -->
+  <xacro:macro name="gentle_hand" params="parent xyz:='0 0 0.06'">
+
+    <joint name="tool0_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="roll_mount"/>
+      <origin xyz="${xyz}"/>
+    </joint>
+
+    <link name="roll_mount">
+      <visual>
+        <origin xyz="0 0 0.004"/>
+        <geometry><cylinder length="0.008" radius="0.020"/></geometry>
+        <material name="collar_col"/>
+      </visual>
+      
+      <xacro:cylinder_inertial mass="0.03" length="0.008" radius="0.020">
+        <origin xyz="0 0 0.004"/>
+      </xacro:cylinder_inertial>
+    </link>
+
+    <joint name="wrist_roll_joint" type="revolute">
+      <parent link="roll_mount"/>
+      <child link="palm"/>
+      <origin xyz="0 0 0"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-1.57" upper="1.57" effort="5" velocity="3.0"/>
+      <dynamics damping="0.05" friction="0.05"/>
+    </joint>
+
+    <link name="palm">
+      <visual>  <!-- palm: wrist end (narrow) -->
+        <origin xyz="0.004 0.002 0.008"/>
+        <geometry><box size="0.028 0.052 0.017"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <visual>  <!-- palm: mid -->
+        <origin xyz="0.004 0.003 0.020"/>
+        <geometry><box size="0.029 0.062 0.010"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <visual>  <!-- palm: knuckle end (widest, as in a real hand) -->
+        <origin xyz="0.003 0.003 0.029"/>
+        <geometry><box size="0.030 0.068 0.012"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <visual>  <!-- hypothenar mound (pinky-side heel of the hand) -->
+        <origin xyz="0.004 -0.026 0.013"/>
+        <geometry><box size="0.024 0.016 0.024"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <visual>  <!-- knuckle bar -->
+        <origin xyz="${knuckle_x} 0 ${palm_z}" rpy="1.5708 0 0"/>
+        <geometry><cylinder length="${palm_y - 0.006}" radius="0.0085"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <visual>  <!-- thenar block: the thumb's visible base -->
+        <origin xyz="0.018 0.031 0.029"/>
+        <geometry><box size="0.022 0.017 0.028"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <visual>  <!-- ball of the thumb -->
+        <origin xyz="${th_mx} ${th_my} ${th_mz}"/>
+        <geometry><sphere radius="0.016"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      
+      
+      <xacro:box_inertial mass="${palm_mass}" x="${palm_x}" y="${palm_y}" z="${palm_z}">
+        <origin xyz="0 0 ${palm_z/2}"/>
+      </xacro:box_inertial>
+    </link>
+
+    <joint name="tool0_planning_joint" type="fixed">
+      <parent link="palm"/>
+      <child link="tool0"/>
+      <origin xyz="0 0 0.080"/>
+    </joint>
+    <link name="tool0"/>
+
+    <!-- ================ FOUR FINGERS (original layout, proven reach) == -->
+    <xacro:gh_finger fname="index"  y_off="0.023"  prox_len="0.038" dist_len="0.028"/>
+    <xacro:gh_finger fname="middle" y_off="0.008"  prox_len="0.040" dist_len="0.030"/>
+    <xacro:gh_finger fname="ring"   y_off="-0.008" prox_len="0.037" dist_len="0.027"/>
+    <xacro:gh_finger fname="pinky"  y_off="-0.023" prox_len="0.031" dist_len="0.023"/>
+
+    <!-- ================ PLANAR JAW THUMB ==============================
+         Rest: splayed +52 deg toward +X on the thenar block — visually a
+         thumb, clearly apart from the finger row. Positive commands sweep
+         it across the XZ plane; the pad (on the -x face) presses the box
+         +X face straight along -X. Solved commands are in the header.
+    -->
+    <joint name="thumb_opp_joint" type="revolute">
+      <parent link="palm"/>
+      <child link="thumb_prox"/>
+      <origin xyz="${th_mx} ${th_my} ${th_mz}" rpy="${th_r} ${th_p} ${th_yw}"/>
+      <axis xyz="0.62 -0.72 0.31"/>
+      <limit lower="0" upper="1.6" effort="3" velocity="3.0"/>
+      <dynamics damping="0.05" friction="0.05"/>
+    </joint>
+
+    <link name="thumb_prox">
+      <visual>
+        <origin xyz="0 0 ${th_L1/2}"/>
+        <geometry><cylinder length="${th_L1}" radius="${th_vis}"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      
+      <xacro:cylinder_inertial mass="0.024" length="${th_L1}" radius="${th_rad}">
+        <origin xyz="0 0 ${th_L1/2}"/>
+      </xacro:cylinder_inertial>
+    </link>
+
+    <joint name="thumb_curl_joint" type="revolute">
+      <parent link="thumb_prox"/>
+      <child link="thumb_dist"/>
+      <origin xyz="0 0 ${th_L1}"/>
+      <axis xyz="0 1 0"/>
+      <limit lower="0" upper="1.5" effort="3" velocity="3.0"/>
+      <dynamics damping="0.05" friction="0.05"/>
+    </joint>
+
+    <link name="thumb_dist">
+      <visual>
+        <origin xyz="0 0 ${th_L2/2}"/>
+        <geometry><cylinder length="${th_L2}" radius="${th_vis}"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <visual>  <!-- thumb knuckle -->
+        <origin xyz="0 0 0"/>
+        <geometry><sphere radius="${th_vis*1.1}"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <visual>
+        <origin xyz="0 0 ${th_L2}"/>
+        <geometry><sphere radius="${th_vis}"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <visual>  <!-- pressing pad on the -x face -->
+        <origin xyz="0 ${th_rad + pad_thick/2} ${th_L2/2}"/>
+        <geometry><box size="${pad_thick} ${th_vis*2} ${th_L2*0.85}"/></geometry>
+        <material name="skin_dk"/>
+      </visual>
+      
+      
+      <xacro:cylinder_inertial mass="0.016" length="${th_L2}" radius="${th_rad}">
+        <origin xyz="0 0 ${th_L2/2}"/>
+      </xacro:cylinder_inertial>
+    </link>
+
+    <!-- v12nc_FINGERPRINT: knuckle inertia 2e-7->6e-6 (v9 regression fix), thumb girth 1.44->1.22x -->
+
+    <xacro:grip_surface link_name="palm"/>
+    <xacro:grip_surface link_name="thumb_prox"/>
+    <xacro:grip_surface link_name="thumb_dist"/>
+
+  </xacro:macro>
+</robot>

@@ -1,0 +1,486 @@
+<?xml version="1.0"?>
+<!-- ====================================================================
+     GENTLESTACK HAND  v18b  "HUMAN PROPORTIONS, RIGHT HAND, OPPOSED THUMB"
+     ====================================================================
+     v18d_FINGERPRINT
+
+     v18c: joint damping 0.05 -> 0.012, friction 0.005 -> 0.002.
+     At 0.05 N.m.s/rad a finger needed 0.05 N.m of torque just to move at
+     1 rad/s, on top of 0.014 N.m of gravity. That 0.054 N.m floor consumed
+     almost the whole 0.12 N.m budget, leaving nothing to modulate: a
+     "gentle" grasp and a firm one were indistinguishable. 0.012 keeps the
+     joints from ringing under effort control while freeing the range.
+
+     v18b vs v18: HANDEDNESS CORRECTED. URDF frames are right-handed, so
+     x_palmar cross y cross = z_distal. A real RIGHT hand has
+     palmar x radial = MINUS distal, i.e. the radial (thumb and index) side
+     must sit at NEGATIVE y. v18 placed index at +0.032 and the thumb at
+     +0.040, inheriting the sign from v17 == which made both of them LEFT
+     hands. Functionally they still grasp, because the geometry is internally
+     consistent, but they mirror the operator. All y offsets are now negated:
+     index -0.032, middle -0.011, ring +0.011, pinky +0.032, thumb -0.040.
+
+     This is a clean-sheet file. It deliberately carries forward NO constant
+     from v7..v17, because every one of those was chosen to compensate for a
+     geometry that could not grasp. Measured evidence for each change is below.
+
+     =====================================================================
+     WHY v17 COULD NOT GRASP  (all measured, not argued)
+     =====================================================================
+       M1  Thumb aperture to index:  12 mm.  Pad normals dot: +0.804 (ALIGNED).
+           The thumb was a fifth finger. No opposition at any joint angle.
+       M2  Palm length 32 mm against 66 mm fingers. Human is 100 mm against
+           75 mm. The palm was at 32% scale while the fingers were at 88%.
+       M3  Because the palm ended exactly where the fingers began, the
+           fingertip arc was TANGENT to the palmar face. Decomposed contact
+           velocity at a 20 mm aperture:  0.18 into the palm, 0.98 along it.
+           The finger raked objects sideways instead of pressing them down.
+       M4  Slide threshold from that normal: a 3-finger grasp at 0.059 N.m
+           needed a 143 g object to stay put. Anything lighter MUST slide.
+       M5  Pocket ceiling 23 mm on three fingers; pinky peaked at 16.3 mm and
+           could never reach a 20 mm object at all.
+
+     =====================================================================
+     WHAT FIXES IT
+     =====================================================================
+       F1  THREE PHALANGES. This is the one that matters. With coupling
+           1.0 : 0.9 : 0.7, at MCP = 1.2 rad the distal segment sits at
+           1.2 + 1.08 + 0.84 = 3.12 rad. Its pad normal is then
+               (cos 3.12, 0, -sin 3.12) = (-0.9997, 0, -0.022)
+           i.e. pointing STRAIGHT INTO THE PALM. Pressing 0.9997, sliding
+           0.022 == against v17's 0.18 / 0.98. Two-link fingers cannot
+           achieve this at any ratio; the pad always arrives edge-on.
+       F2  PALM 100 mm. Puts the whole finger arc OVER the palmar face
+           instead of past its end. Pocket becomes 48-63 mm deep.
+       F3  PALM 27 mm THICK (was 34, human is 27). Moves the palmar plane
+           inward, adding 3.5 mm of pocket for free.
+       F4  THUMB ON THE PALMAR FACE, opposed by construction. See the block
+           above the thumb joints for the proof. No numerical search: the
+           opposition follows from which face the pad is on and which way
+           the flexion axis points.
+       F5  ALL FLEXION AXES SHARE A SIGN. v16 had thumb_cmc_flex on (0,-1,0)
+           and thumb_ip on (0,+1,0) == opposite senses, so the thumb formed
+           an S instead of a C. No search would ever have chosen that; it was
+           a transcription error that survived nine versions.
+       F6  EFFORT 0.25 N.m. v16's 0.059 came from a tipping analysis of a
+           ONE-SIDED PUSH == designing around the failure instead of removing
+           it. With a perpendicular pad and real opposition, lateral forces
+           cancel and tipping stops being the binding case.
+
+     =====================================================================
+     PREDICTED CAPABILITY
+     =====================================================================
+       palm-backed object   17 mm  ->  85 mm
+       wrapped cylinder     42 mm  ->  62 mm
+       thumb aperture       12 mm  ->  ~95 mm
+       pad opposition       +0.80  ->  about -0.93
+
+     =====================================================================
+     JOINT COUNT CHANGED: 16 -> 21.  controllers.yaml MUST be updated.
+       per finger: {f}_abd, {f}_prox (MCP), {f}_mid (PIP), {f}_dist (DIP)
+       thumb: thumb_cmc_abd, thumb_cmc_flex, thumb_mcp, thumb_ip
+       plus wrist_roll
+     Naming follows the existing convention so the discovery logic in
+     pocket_probe / palm_grasp still classifies correctly, with one addition:
+     "_mid_" must be treated as a flexion joint, not a proximal one.
+     ==================================================================== -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ================= PALM =========================================== -->
+  <!-- Human 50th-percentile male: length 100, width 87, thickness 27 mm. -->
+  <xacro:property name="palm_x"    value="0.027"/>
+  <xacro:property name="palm_y"    value="0.088"/>
+  <xacro:property name="palm_z"    value="0.100"/>
+  <xacro:property name="palm_mass" value="0.18"/>
+  <xacro:property name="palmar_x"  value="0.0135"/>   <!-- palm_x/2 -->
+  <xacro:property name="knuckle_x" value="-0.0135"/>  <!-- dorsal face -->
+
+  <!-- ================= FINGERS ======================================== -->
+  <xacro:property name="f_rad"     value="0.008"/>
+  <xacro:property name="f_vis"     value="0.0100"/>
+  <xacro:property name="pad_thick" value="0.004"/>
+  <xacro:property name="pad_mu"    value="1.6"/>
+
+  <!-- ================= THUMB ========================================== -->
+  <xacro:property name="th_rad"  value="0.0100"/>
+  <xacro:property name="th_vis"  value="0.0125"/>
+  <xacro:property name="th_L1"   value="0.046"/>   <!-- metacarpal -->
+  <xacro:property name="th_L2"   value="0.032"/>   <!-- proximal   -->
+  <xacro:property name="th_L3"   value="0.026"/>   <!-- distal     -->
+  <!-- Mounted ON the palmar face, radial side, one quarter up the palm ==
+       exactly where a human CMC sits. -->
+  <xacro:property name="th_mx"   value="0.0135"/>
+  <xacro:property name="th_my"   value="-0.0400"/>
+  <xacro:property name="th_mz"   value="0.0220"/>
+
+  <!-- ================= ACTUATION ====================================== -->
+  <xacro:property name="f_eff"   value="0.25"/>
+  <xacro:property name="f_vel"   value="3.0"/>
+  <xacro:property name="abd_eff" value="0.60"/>
+
+  <!-- ================= CONTACT PHYSICS ================================ -->
+  <xacro:property name="c_kp"       value="80000"/>
+  <xacro:property name="c_kd"       value="60"/>
+  <xacro:property name="c_mindepth" value="0.001"/>
+
+  <material name="skin_col"><color rgba="0.85 0.60 0.45 1"/></material>
+  <material name="skin_dk"><color rgba="0.70 0.46 0.34 1"/></material>
+  <material name="collar_col"><color rgba="0.55 0.58 0.62 1"/></material>
+
+  <!-- Torsional friction included: for small objects it is what stops them
+       spinning out from between two pads, and it is the term usually left
+       out. min_depth matters more than people expect == without a little
+       allowed penetration, contacts chatter and light objects get flicked. -->
+  <xacro:macro name="grip_surface" params="link_name">
+    <gazebo reference="${link_name}">
+      <mu1>${pad_mu}</mu1>
+      <mu2>${pad_mu}</mu2>
+      <kp>${c_kp}</kp>
+      <kd>${c_kd}</kd>
+      <minDepth>${c_mindepth}</minDepth>
+      <maxVel>0.0</maxVel>
+    </gazebo>
+  </xacro:macro>
+
+  <!-- =================================================================
+       PHALANX MACRO
+       One link: cylinder shaft, knuckle sphere, and a pad on the +x face.
+       The pad is the contact surface and MUST be on +x: that is the inside
+       of the curl, and it is what makes the opposition arithmetic work.
+       ================================================================= -->
+  <xacro:macro name="phalanx" params="name plen mass tip:=0">
+    <link name="${name}">
+      <visual>
+        <origin xyz="0 0 ${plen/2}"/>
+        <geometry><cylinder length="${plen}" radius="${f_vis}"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <visual>
+        <origin xyz="0 0 0"/>
+        <geometry><sphere radius="${f_vis*1.12}"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <xacro:if value="${tip}">
+        <visual>
+          <origin xyz="0 0 ${plen}"/>
+          <geometry><sphere radius="${f_vis}"/></geometry>
+          <material name="skin_col"/>
+        </visual>
+      </xacro:if>
+      <visual>
+        <origin xyz="${f_vis + pad_thick/2} 0 ${plen/2}"/>
+        <geometry><box size="${pad_thick} ${f_vis*1.8} ${plen*0.85}"/></geometry>
+        <material name="skin_dk"/>
+      </visual>
+
+      <collision>
+        <origin xyz="0 0 ${plen/2}"/>
+        <geometry><cylinder length="${plen}" radius="${f_rad}"/></geometry>
+      </collision>
+      <collision>
+        <origin xyz="${f_rad + pad_thick/2} 0 ${plen/2}"/>
+        <geometry><box size="${pad_thick} ${f_rad*1.8} ${plen*0.85}"/></geometry>
+      </collision>
+
+      <xacro:cylinder_inertial mass="${mass}" length="${plen}" radius="${f_rad}">
+        <origin xyz="0 0 ${plen/2}"/>
+      </xacro:cylinder_inertial>
+    </link>
+    <xacro:grip_surface link_name="${name}"/>
+  </xacro:macro>
+
+  <!-- =================================================================
+       FINGER MACRO  -  MCP(abduction) + MCP(flexion) + PIP + DIP
+       Four joints. The middle phalanx is the change that makes the pad
+       arrive perpendicular to the palm instead of edge-on.
+       ================================================================= -->
+  <xacro:macro name="gh_finger" params="fname y_off prox_len mid_len dist_len">
+
+    <joint name="${fname}_abd_joint" type="revolute">
+      <parent link="palm"/>
+      <child  link="${fname}_knuckle"/>
+      <origin xyz="${knuckle_x} ${y_off} ${palm_z}"/>
+      <axis   xyz="1 0 0"/>
+      <limit lower="-0.35" upper="0.35" effort="${abd_eff}" velocity="${f_vel}"/>
+      <dynamics damping="0.035" friction="0.001"/>
+    </joint>
+    <link name="${fname}_knuckle">
+      <inertial>
+        <mass value="0.012"/>
+        <inertia ixx="4.0e-6" iyy="4.0e-6" izz="4.0e-6" ixy="0" ixz="0" iyz="0"/>
+      </inertial>
+    </link>
+
+    <!-- MCP flexion.  Axis (0,1,0): positive curls the finger toward +x,
+         which is the palmar side. Every flexion joint in this hand shares
+         this axis and sign, so a finger forms a C. -->
+    <joint name="${fname}_prox_joint" type="revolute">
+      <parent link="${fname}_knuckle"/>
+      <child  link="${fname}_prox"/>
+      <origin xyz="0 0 0"/>
+      <axis   xyz="0 1 0"/>
+      <limit lower="-0.25" upper="1.60" effort="${f_eff}" velocity="${f_vel}"/>
+      <dynamics damping="0.035" friction="0.001"/>
+    </joint>
+    <xacro:phalanx name="${fname}_prox" plen="${prox_len}" mass="0.016"/>
+
+    <joint name="${fname}_mid_joint" type="revolute">
+      <parent link="${fname}_prox"/>
+      <child  link="${fname}_mid"/>
+      <origin xyz="0 0 ${prox_len}"/>
+      <axis   xyz="0 1 0"/>
+      <limit lower="0" upper="1.70" effort="${f_eff}" velocity="${f_vel}"/>
+      <dynamics damping="0.035" friction="0.001"/>
+    </joint>
+    <xacro:phalanx name="${fname}_mid" plen="${mid_len}" mass="0.010"/>
+
+    <joint name="${fname}_dist_joint" type="revolute">
+      <parent link="${fname}_mid"/>
+      <child  link="${fname}_dist"/>
+      <origin xyz="0 0 ${mid_len}"/>
+      <axis   xyz="0 1 0"/>
+      <limit lower="0" upper="1.40" effort="${f_eff}" velocity="${f_vel}"/>
+      <dynamics damping="0.035" friction="0.001"/>
+    </joint>
+    <xacro:phalanx name="${fname}_dist" plen="${dist_len}" mass="0.007" tip="1"/>
+
+  </xacro:macro>
+
+  <!-- ================= ASSEMBLY ======================================= -->
+  <xacro:macro name="gentle_hand" params="parent xyz:='0 0 0.06'">
+
+    <joint name="tool0_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child  link="roll_mount"/>
+      <origin xyz="${xyz}"/>
+    </joint>
+    <link name="roll_mount">
+      <visual>
+        <origin xyz="0 0 0.005"/>
+        <geometry><cylinder length="0.010" radius="0.022"/></geometry>
+        <material name="collar_col"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0.005"/>
+        <geometry><cylinder length="0.010" radius="0.022"/></geometry>
+      </collision>
+      <xacro:cylinder_inertial mass="0.03" length="0.010" radius="0.022">
+        <origin xyz="0 0 0.005"/>
+      </xacro:cylinder_inertial>
+    </link>
+
+    <!-- ===================================================================
+         ANATOMICALLY CORRECT WRIST CHAIN  (v18d)
+
+         v18a-c had ONE joint here, wrist_roll, spinning the palm about its
+         own long axis. No human wrist does that. Rolling your palm over is
+         FOREARM PRONATION/SUPINATION at the proximal and distal radioulnar
+         joints: the radius crosses over the ulna along the whole forearm.
+         The wrist itself (radiocarpal + midcarpal) has exactly two DOF:
+         flexion/extension and radial/ulnar deviation.
+
+         Putting the roll at the wrist gives the same PALM ORIENTATION but
+         the wrong ARM POSTURE, and it leaves no axes for flex or deviation,
+         so the palm could not be cocked back to present the fingers to an
+         object. That is a real limitation for grasping, not a cosmetic one.
+
+         Correct chain, proximal to distal:
+           forearm_roll   pronation/supination   -90..+90   (radioulnar)
+           wrist_flex     extension/flexion      -70..+80   (radiocarpal)
+           wrist_dev      radial/ulnar deviation -20..+35   (midcarpal)
+
+         Ranges are 50th-percentile adult, Norkin and White goniometry.
+         Deviation is asymmetric because the ulnar styloid blocks radial
+         deviation long before the radial side blocks ulnar deviation.
+         =================================================================== -->
+
+    <joint name="forearm_roll_joint" type="revolute">
+      <parent link="roll_mount"/>
+      <child  link="forearm_distal"/>
+      <origin xyz="0 0 0"/>
+      <axis   xyz="0 0 1"/>
+      <limit lower="-1.571" upper="1.571" effort="5" velocity="3.0"/>
+      <dynamics damping="0.25" friction="0.002"/>
+    </joint>
+
+    <link name="forearm_distal">
+      <visual>
+        <origin xyz="0 0 0.006"/>
+        <geometry><cylinder length="0.012" radius="0.021"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0.006"/>
+        <geometry><cylinder length="0.012" radius="0.021"/></geometry>
+      </collision>
+      <xacro:cylinder_inertial mass="0.020" length="0.012" radius="0.021">
+        <origin xyz="0 0 0.006"/>
+      </xacro:cylinder_inertial>
+    </link>
+
+    <joint name="wrist_flex_joint" type="revolute">
+      <parent link="forearm_distal"/>
+      <child  link="carpus"/>
+      <origin xyz="0 0 0.012"/>
+      <axis   xyz="0 1 0"/>
+      <limit lower="-1.222" upper="1.396" effort="5" velocity="3.0"/>
+      <dynamics damping="0.25" friction="0.002"/>
+    </joint>
+
+    <link name="carpus">
+      <visual>
+        <origin xyz="0 0 0.005"/>
+        <geometry><box size="0.024 0.052 0.010"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0.005"/>
+        <geometry><box size="0.024 0.052 0.010"/></geometry>
+      </collision>
+      <inertial>
+        <origin xyz="0 0 0.005"/>
+        <mass value="0.018"/>
+        <inertia ixx="4.206e-06" iyy="1.014e-06" izz="4.920e-06"
+                 ixy="0" ixz="0" iyz="0"/>
+      </inertial>
+    </link>
+
+    <joint name="wrist_dev_joint" type="revolute">
+      <parent link="carpus"/>
+      <child  link="palm"/>
+      <origin xyz="0 0 0.010"/>
+      <axis   xyz="1 0 0"/>
+      <limit lower="-0.349" upper="0.611" effort="5" velocity="3.0"/>
+      <dynamics damping="0.25" friction="0.002"/>
+    </joint>
+
+    <link name="palm">
+      <visual>
+        <origin xyz="0 0 ${palm_z/2}"/>
+        <geometry><box size="${palm_x} ${palm_y} ${palm_z}"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <visual>   <!-- knuckle bar -->
+        <origin xyz="${knuckle_x} 0 ${palm_z}" rpy="1.5708 0 0"/>
+        <geometry><cylinder length="${palm_y - 0.008}" radius="0.009"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <visual>   <!-- thenar eminence: VISUAL ONLY.
+                       v16 gave this a collision box spanning x[0.017,0.048]
+                       y[0.006,0.030] z[0.010,0.036] == the middle of the
+                       grasp pocket. Because self_collide is off it never
+                       touched the hand's own links; it only ever collided
+                       with the object being grasped, ejecting it before any
+                       finger arrived. It is cosmetic. It stays cosmetic. -->
+        <origin xyz="${palmar_x - 0.004} -0.026 0.030"/>
+        <geometry><box size="0.014 0.030 0.048"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+      <visual>   <!-- hypothenar eminence, also visual only -->
+        <origin xyz="${palmar_x - 0.004} 0.028 0.028"/>
+        <geometry><box size="0.012 0.026 0.044"/></geometry>
+        <material name="skin_col"/>
+      </visual>
+
+      <collision>
+        <origin xyz="0 0 ${palm_z/2}"/>
+        <geometry><box size="${palm_x} ${palm_y} ${palm_z}"/></geometry>
+      </collision>
+
+      <xacro:box_inertial mass="${palm_mass}" x="${palm_x}" y="${palm_y}" z="${palm_z}">
+        <origin xyz="0 0 ${palm_z/2}"/>
+      </xacro:box_inertial>
+    </link>
+
+    <!-- L4T contract: tool0 must stay 0.080 above the palm origin so the
+         arm IK constant L4T = 0.14 is preserved unchanged. -->
+    <joint name="tool0_planning_joint" type="fixed">
+      <parent link="palm"/>
+      <child  link="tool0"/>
+      <origin xyz="0 0 0.080"/>
+    </joint>
+    <link name="tool0"/>
+
+    <!-- Human phalanx proportions, ~90% scale.
+         index 90 mm, middle 98, ring 91, pinky 73. -->
+    <xacro:gh_finger fname="index"  y_off="-0.032"
+                     prox_len="0.042" mid_len="0.026" dist_len="0.022"/>
+    <xacro:gh_finger fname="middle" y_off="-0.011"
+                     prox_len="0.046" mid_len="0.028" dist_len="0.024"/>
+    <xacro:gh_finger fname="ring"   y_off="+0.011"
+                     prox_len="0.043" mid_len="0.026" dist_len="0.022"/>
+    <xacro:gh_finger fname="pinky"  y_off="+0.032"
+                     prox_len="0.034" mid_len="0.021" dist_len="0.018"/>
+
+    <!-- =============================================================
+         THUMB  -  OPPOSITION BY CONSTRUCTION
+
+         The proof, in three lines. No search, no tuning:
+
+           1. Finger pads sit on the +x face of their links. At working
+              flexion (total 3.12 rad) a finger pad normal points
+              (-0.9997, 0, -0.022) == essentially straight at the palm.
+           2. The thumb is mounted ON the palmar face (x = +0.0135),
+              pointing along +z, with its pad also on +x. At thumb flexion
+              phi its pad normal is (cos phi, 0, -sin phi).
+           3. Dot product at phi = 0.3:
+                  (0.955, 0, -0.296) . (-0.9997, 0, -0.022) = -0.948
+
+         Strongly negative means the pads face each other. It holds for any
+         phi in roughly 0..0.9, so opposition is not a knife-edge == it is
+         the default state of this geometry.
+
+         The thumb lifts OFF the palm to meet the descending fingertips,
+         which is what a human thumb does in a pinch. Flexed further it
+         comes over the top for a power wrap.
+         ============================================================= -->
+
+    <joint name="thumb_cmc_abd_joint" type="revolute">
+      <parent link="palm"/>
+      <child  link="thumb_meta_base"/>
+      <origin xyz="${th_mx} ${th_my} ${th_mz}"/>
+      <axis   xyz="1 0 0"/>   <!-- splay across the palm, in the y-z plane -->
+      <limit lower="-0.60" upper="0.60" effort="${abd_eff}" velocity="${f_vel}"/>
+      <dynamics damping="0.035" friction="0.001"/>
+    </joint>
+    <link name="thumb_meta_base">
+      <inertial>
+        <mass value="0.012"/>
+        <inertia ixx="4.0e-6" iyy="4.0e-6" izz="4.0e-6" ixy="0" ixz="0" iyz="0"/>
+      </inertial>
+    </link>
+
+    <joint name="thumb_cmc_flex_joint" type="revolute">
+      <parent link="thumb_meta_base"/>
+      <child  link="thumb_meta"/>
+      <origin xyz="0 0 0"/>
+      <axis   xyz="0 1 0"/>   <!-- SAME sign as every finger. Forms a C. -->
+      <limit lower="-0.15" upper="0.87" effort="${f_eff}" velocity="${f_vel}"/>
+      <dynamics damping="0.035" friction="0.001"/>
+    </joint>
+    <xacro:phalanx name="thumb_meta" plen="${th_L1}" mass="0.020"/>
+
+    <joint name="thumb_mcp_joint" type="revolute">
+      <parent link="thumb_meta"/>
+      <child  link="thumb_prox"/>
+      <origin xyz="0 0 ${th_L1}"/>
+      <axis   xyz="0 1 0"/>
+      <limit lower="-0.10" upper="1.05" effort="${f_eff}" velocity="${f_vel}"/>
+      <dynamics damping="0.035" friction="0.001"/>
+    </joint>
+    <xacro:phalanx name="thumb_prox" plen="${th_L2}" mass="0.014"/>
+
+    <joint name="thumb_ip_joint" type="revolute">
+      <parent link="thumb_prox"/>
+      <child  link="thumb_dist"/>
+      <origin xyz="0 0 ${th_L2}"/>
+      <axis   xyz="0 1 0"/>
+      <limit lower="0" upper="1.40" effort="${f_eff}" velocity="${f_vel}"/>
+      <dynamics damping="0.035" friction="0.001"/>
+    </joint>
+    <xacro:phalanx name="thumb_dist" plen="${th_L3}" mass="0.009" tip="1"/>
+
+    <xacro:grip_surface link_name="palm"/>
+
+  </xacro:macro>
+</robot>

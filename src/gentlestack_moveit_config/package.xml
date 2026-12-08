@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>gentlestack_moveit_config</name>
+  <version>0.0.1</version>
+  <description>MoveIt config for GentleStack arm</description>
+  <maintainer email="thomasantonykuzhikandam123@gmail.com">Thomas</maintainer>
+  <license>MIT</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>moveit_ros_move_group</exec_depend>
+  <exec_depend>moveit_ros_visualization</exec_depend>
+  <exec_depend>my_arm_description</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

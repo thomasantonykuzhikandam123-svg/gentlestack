@@ -1,0 +1,141 @@
+<?xml version="1.0"?>
+<!-- ==========================================================================
+     gentlegrip_mk2_finger.xacro  —  GentleGrip Mk2 compliant, underactuated finger
+     --------------------------------------------------------------------------
+     ONE macro = one 2-phalanx finger that WRAPS. Replicate per finger; place
+     the THUMB opposing the other fingers so the two banks squeeze the two side
+     faces of the box. Design goals baked in:
+       - proximal phalanx = the EFFORT-driven (commanded) DOF  -> GentleGrip
+       - distal phalanx    = passive, COUPLED (mimic)          -> underactuated wrap
+       - inner PAD         = flat compliant high-friction       -> big contact patch
+                             (swap the pad box for a shallow-curve MESH for produce)
+       - distal curls UNDER the box edge                        -> geometric stop
+     ====================================================================== -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:macro name="gentlegrip_finger"
+               params="name parent *origin reflect:=1
+                       prox_len:=0.045 dist_len:=0.032
+                       pad_mu:=1.6 damping:=0.04">
+
+    <!-- ================= PROXIMAL (commanded, effort) ================= -->
+    <link name="${name}_prox">
+      <inertial>
+        <mass value="0.020"/>
+        <inertia ixx="1.0e-5" iyy="1.0e-5" izz="6.0e-6" ixy="0" ixz="0" iyz="0"/>
+      </inertial>
+      <visual>
+        <origin xyz="0 0 ${prox_len/2}" rpy="0 0 0"/>
+        <geometry><box size="0.014 0.020 ${prox_len}"/></geometry>
+      </visual>
+      <!-- INNER PAD (flat). Face normal is +Y (toward the object).
+           For round produce: replace this <box> with a shallow-concave mesh. -->
+      <collision name="${name}_prox_pad">
+        <origin xyz="0 ${reflect*0.011} ${prox_len/2}" rpy="0 0 0"/>
+        <geometry><box size="0.012 0.004 ${prox_len*0.8}"/></geometry>
+      </collision>
+    </link>
+
+    <joint name="${name}_prox_joint" type="revolute">
+      <xacro:insert_block name="origin"/>
+      <parent link="${parent}"/>
+      <child  link="${name}_prox"/>
+      <axis xyz="1 0 0"/>
+      <limit lower="0.0" upper="1.40" effort="2.0" velocity="3.0"/>
+      <dynamics damping="${damping}"/>
+    </joint>
+
+    <!-- ================= DISTAL (passive, coupled -> wrap) ============ -->
+    <link name="${name}_dist">
+      <inertial>
+        <mass value="0.012"/>
+        <inertia ixx="6.0e-6" iyy="6.0e-6" izz="4.0e-6" ixy="0" ixz="0" iyz="0"/>
+      </inertial>
+      <visual>
+        <origin xyz="0 0 ${dist_len/2}" rpy="0 0 0"/>
+        <geometry><box size="0.012 0.018 ${dist_len}"/></geometry>
+      </visual>
+      <collision name="${name}_dist_pad">
+        <origin xyz="0 ${reflect*0.010} ${dist_len/2}" rpy="0 0 0"/>
+        <geometry><box size="0.010 0.004 ${dist_len*0.8}"/></geometry>
+      </collision>
+    </link>
+
+    <joint name="${name}_dist_joint" type="revolute">
+      <origin xyz="0 0 ${prox_len}" rpy="0 0 0"/>
+      <parent link="${name}_prox"/>
+      <child  link="${name}_dist"/>
+      <axis xyz="1 0 0"/>
+      <limit lower="0.0" upper="1.60" effort="2.0" velocity="3.0"/>
+      <dynamics damping="${damping}"/>
+      <!-- COUPLING: distal curls 1.4x the proximal => the tip wraps under the
+           edge after the proximal pad lands on the face. This is the whole
+           "underactuated" trick in one line.
+           VERIFY: gz_ros2_control mimic support is version-dependent. If the
+           distal joint ignores mimic in sim, drive it from the small coupling
+           node instead (see gentlegrip_force_node.py note). -->
+      <mimic joint="${name}_prox_joint" multiplier="1.4" offset="0.0"/>
+    </joint>
+
+    <!-- ================= FORTRESS PHYSICS: friction + SOFT contact ===== -->
+    <!-- High pad friction + compliant contact (kp low-ish, kd high) => the
+         contact becomes a PATCH, not a point => torsional grip + solver
+         robustness. min_depth/max_vel steady the contact.
+         VERIFY (as in P2.3): Fortress+DART reads a SUBSET of <surface> tags and
+         the lumped collision name may differ. After launch:
+             gz topic -l | grep contact
+             gz model -m gentlestack_arm --link   (inspect real collision names)
+         then match the reference name below exactly. -->
+    <gazebo reference="${name}_prox">
+      <collision name="${name}_prox_pad">
+        <surface>
+          <friction><ode><mu>${pad_mu}</mu><mu2>${pad_mu}</mu2></ode></friction>
+          <contact>
+            <ode><kp>8.0e4</kp><kd>60.0</kd><min_depth>0.001</min_depth><max_vel>0.0</max_vel></ode>
+          </contact>
+        </surface>
+      </collision>
+      <!-- fingertip contact sensor -> feeds /grip_force (see P2.3 bridge) -->
+      <sensor name="${name}_prox_contact" type="contact">
+        <contact><collision>${name}_prox_pad</collision></contact>
+        <update_rate>100</update_rate>
+        <always_on>true</always_on>
+      </sensor>
+    </gazebo>
+
+    <gazebo reference="${name}_dist">
+      <collision name="${name}_dist_pad">
+        <surface>
+          <friction><ode><mu>${pad_mu}</mu><mu2>${pad_mu}</mu2></ode></friction>
+          <contact>
+            <ode><kp>8.0e4</kp><kd>60.0</kd><min_depth>0.001</min_depth><max_vel>0.0</max_vel></ode>
+          </contact>
+        </surface>
+      </collision>
+      <sensor name="${name}_dist_contact" type="contact">
+        <contact><collision>${name}_dist_pad</collision></contact>
+        <update_rate>100</update_rate>
+        <always_on>true</always_on>
+      </sensor>
+    </gazebo>
+
+  </xacro:macro>
+
+  <!-- ==========================================================================
+       USAGE (in hand.xacro): thumb opposes the four fingers.
+       reflect=+1 for one bank, -1 for the opposing bank, so the pads FACE
+       each other across the object.
+
+       <xacro:gentlegrip_finger name="thumb"  parent="palm" reflect="-1">
+         <origin xyz="0  0.02 0.01" rpy="0 0 0"/>
+       </xacro:gentlegrip_finger>
+       <xacro:gentlegrip_finger name="index"  parent="palm" reflect="1">
+         <origin xyz="-0.018 -0.02 0.01" rpy="0 0 0"/>
+       </xacro:gentlegrip_finger>
+       ... middle / ring / little on the same bank ...
+
+       SCALE CHECK for the 3.5 cm box:
+         open aperture (thumb pad -> finger pad)  >= 0.06 m
+         finger reach (prox_len + dist_len)       >= 0.04 m   (default = 0.077 m OK)
+     ====================================================================== -->
+</robot>

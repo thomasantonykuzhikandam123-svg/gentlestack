@@ -1,0 +1,40 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="gh_ctrl_joint" params="jname">
+    <joint name="${jname}">
+      <command_interface name="position"/>
+      <state_interface name="position"><param name="initial_value">0.0</param></state_interface>
+      <state_interface name="velocity"/>
+    </joint>
+  </xacro:macro>
+  <ros2_control name="GazeboSystem" type="system">
+    <hardware>
+      <plugin>ign_ros2_control/IgnitionSystem</plugin>
+    </hardware>
+    <xacro:gh_ctrl_joint jname="joint_1"/>
+    <xacro:gh_ctrl_joint jname="joint_2"/>
+    <xacro:gh_ctrl_joint jname="joint_3"/>
+    <xacro:gh_ctrl_joint jname="joint_4"/>
+    <xacro:gh_ctrl_joint jname="index_prox_joint"/>
+    <xacro:gh_ctrl_joint jname="index_dist_joint"/>
+    <xacro:gh_ctrl_joint jname="middle_prox_joint"/>
+    <xacro:gh_ctrl_joint jname="middle_dist_joint"/>
+    <xacro:gh_ctrl_joint jname="ring_prox_joint"/>
+    <xacro:gh_ctrl_joint jname="ring_dist_joint"/>
+    <xacro:gh_ctrl_joint jname="pinky_prox_joint"/>
+    <xacro:gh_ctrl_joint jname="pinky_dist_joint"/>
+    <xacro:gh_ctrl_joint jname="thumb_cmc_abd_joint"/>
+    <xacro:gh_ctrl_joint jname="thumb_cmc_flex_joint"/>
+    <xacro:gh_ctrl_joint jname="thumb_ip_joint"/>
+    <xacro:gh_ctrl_joint jname="wrist_roll_joint"/>
+    <xacro:gh_ctrl_joint jname="index_abd_joint"/>
+    <xacro:gh_ctrl_joint jname="middle_abd_joint"/>
+    <xacro:gh_ctrl_joint jname="ring_abd_joint"/>
+    <xacro:gh_ctrl_joint jname="pinky_abd_joint"/>
+  </ros2_control>
+  <gazebo>
+    <plugin filename="ign_ros2_control-system" name="ign_ros2_control::IgnitionROS2ControlPlugin">
+      <parameters>$(find my_arm_description)/config/controllers.yaml</parameters>
+    </plugin>
+  </gazebo>
+</robot>

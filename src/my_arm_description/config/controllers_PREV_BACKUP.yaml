@@ -1,0 +1,54 @@
+# ============================================================================
+#  controllers_v9_15joint.yaml — for the v9 ANTHRO hand (spread + side thumb)
+#  Install:  cp controllers_v9_15joint.yaml \
+#              ~/arm_ws/src/my_arm_description/config/controllers.yaml
+#  CONTRACT: first 11 hand joints keep the EXACT proven order; the 4 new
+#  abduction joints are APPENDED at the end. Everything else unchanged.
+# ============================================================================
+gz_ros2_control:
+  ros__parameters:
+    position_proportional_gain: 5.0
+ign_ros2_control:
+  ros__parameters:
+    position_proportional_gain: 5.0
+controller_manager:
+  ros__parameters:
+    update_rate: 100  # Hz
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+    arm_controller:
+      type: joint_trajectory_controller/JointTrajectoryController
+    hand_controller:
+      type: position_controllers/JointGroupPositionController
+arm_controller:
+  ros__parameters:
+    joints: [joint_1, joint_2, joint_3, joint_4]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    allow_nonzero_velocity_at_trajectory_end: true
+    constraints:
+      stopped_velocity_tolerance: 0.0
+      goal_time: 0.0
+      joint_1: {trajectory: 0.0, goal: 0.0}
+      joint_2: {trajectory: 0.0, goal: 0.0}
+      joint_3: {trajectory: 0.0, goal: 0.0}
+      joint_4: {trajectory: 0.0, goal: 0.0}
+hand_controller:
+  ros__parameters:
+    joints:
+      - index_prox_joint
+      - index_dist_joint
+      - middle_prox_joint
+      - middle_dist_joint
+      - ring_prox_joint
+      - ring_dist_joint
+      - pinky_prox_joint
+      - pinky_dist_joint
+      - thumb_cmc_abd_joint
+      - thumb_cmc_flex_joint
+      - thumb_ip_joint
+      - wrist_roll_joint
+      - index_abd_joint
+      - middle_abd_joint
+      - ring_abd_joint
+      - pinky_abd_joint

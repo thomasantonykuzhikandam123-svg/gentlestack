@@ -1,0 +1,46 @@
+# ---- colcon build products ----
+build/
+install/
+log/
+.colcon/
+
+# ---- python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# ---- session artefacts ----
+*.log
+gs_vm.log
+fid*.csv
+
+# ---- backups: note the trailing * -- names like
+#      hand.xacro.bak_recolor do NOT end in ".bak"
+*.bak*
+*~
+
+# ---- third-party, cloned separately (see README) ----
+src/Universal_Robots_ROS2_GZ_Simulation/
+
+# ---- empty stubs at the workspace root ----
+/gs_teleop_vm.py
+/pick_box_v4.sdf
+/hand_mimic_bridge_v5.py
+
+# ---- superseded duplicates kept on disk, not shipped ----
+/gs_teleop_vm_v19.py
+/gentlestack_autopick_v4.py
+/hand_v18.xacro
+/controllers_v18.yaml
+
+# ---- recordings ----
+*.bag
+*.db3
+*.mcap
+
+# ---- OS / editor ----
+.DS_Store
+.vscode/
+.idea/
+*.swp

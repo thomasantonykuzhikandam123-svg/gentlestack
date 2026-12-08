@@ -1,0 +1,96 @@
+<?xml version="1.0"?>
+<!-- ==================================================================
+     my_arm.ros2_control.xacro     v18
+     ==================================================================
+     CHANGES vs the previous file, all deliberate:
+
+     1. ARM UNCHANGED. joint_1..joint_4 keep a POSITION command
+        interface. Trajectory control is correct for an arm and there
+        is no reason to touch it.
+
+     2. HAND MOVES TO EFFORT. Position control commands a hand SHAPE,
+        so it can only grasp objects that match that shape. Effort
+        control commands a FORCE, so each finger stops wherever the
+        object happens to be. That is what makes the grasp
+        shape-general, and it is also where GentleGrip's squeeze->force
+        mapping lives.
+
+     3. FIVE NEW JOINTS. v18 gives every finger a middle phalanx and
+        the thumb a proper MCP:
+            index_mid_joint    middle_mid_joint
+            ring_mid_joint     pinky_mid_joint
+            thumb_mcp_joint
+        16 hand joints becomes 21 total. controllers.yaml lists all 21
+        in the same order; the order is the contract, because a
+        Float64MultiArray is positional.
+
+     4. state_interface effort ADDED on the hand, so the driver can
+        read back what the simulator actually applied. That is the
+        cleanest contact signal available without tactile sensors.
+
+     Effort limits mirror hand_v18.xacro: flexion 0.25 N.m,
+     abduction 0.60 N.m, wrist_roll 5.0 N.m.
+     ================================================================== -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ARM: position commanded, as before -->
+  <xacro:macro name="gh_pos_joint" params="jname">
+    <joint name="${jname}">
+      <command_interface name="position"/>
+      <state_interface name="position"><param name="initial_value">0.0</param></state_interface>
+      <state_interface name="velocity"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- HAND: effort commanded -->
+  <xacro:macro name="gh_eff_joint" params="jname lim">
+    <joint name="${jname}">
+      <command_interface name="effort">
+        <param name="min">-${lim}</param>
+        <param name="max">${lim}</param>
+      </command_interface>
+      <state_interface name="position"><param name="initial_value">0.0</param></state_interface>
+      <state_interface name="velocity"/>
+      <state_interface name="effort"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- One finger: abduction + three flexion joints -->
+  <xacro:macro name="gh_eff_finger" params="fname">
+    <xacro:gh_eff_joint jname="${fname}_abd_joint"  lim="0.60"/>
+    <xacro:gh_eff_joint jname="${fname}_prox_joint" lim="0.25"/>
+    <xacro:gh_eff_joint jname="${fname}_mid_joint"  lim="0.25"/>
+    <xacro:gh_eff_joint jname="${fname}_dist_joint" lim="0.25"/>
+  </xacro:macro>
+
+  <ros2_control name="GazeboSystem" type="system">
+    <hardware>
+      <plugin>ign_ros2_control/IgnitionSystem</plugin>
+    </hardware>
+
+    <xacro:gh_pos_joint jname="joint_1"/>
+    <xacro:gh_pos_joint jname="joint_2"/>
+    <xacro:gh_pos_joint jname="joint_3"/>
+    <xacro:gh_pos_joint jname="joint_4"/>
+
+    <xacro:gh_eff_finger fname="index"/>
+    <xacro:gh_eff_finger fname="middle"/>
+    <xacro:gh_eff_finger fname="ring"/>
+    <xacro:gh_eff_finger fname="pinky"/>
+
+    <xacro:gh_eff_joint jname="thumb_cmc_abd_joint"  lim="0.60"/>
+    <xacro:gh_eff_joint jname="thumb_cmc_flex_joint" lim="0.25"/>
+    <xacro:gh_eff_joint jname="thumb_mcp_joint"      lim="0.25"/>
+    <xacro:gh_eff_joint jname="thumb_ip_joint"       lim="0.25"/>
+
+    <xacro:gh_eff_joint jname="forearm_roll_joint"   lim="5.0"/>
+     <xacro:gh_eff_joint jname="wrist_flex_joint"     lim="5.0"/>
+     <xacro:gh_eff_joint jname="wrist_dev_joint"      lim="5.0"/>
+   </ros2_control>  
+
+  <gazebo>
+    <plugin filename="ign_ros2_control-system" name="ign_ros2_control::IgnitionROS2ControlPlugin">
+      <parameters>$(find my_arm_description)/config/controllers.yaml</parameters>
+    </plugin>
+  </gazebo>
+</robot>
